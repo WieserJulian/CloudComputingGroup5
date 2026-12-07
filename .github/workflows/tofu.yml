@@ -1,6 +1,6 @@
 name: tofu
 
-# OpenTofu runs on our Hetzner runner VM, not on GitHub: CI syncs deploy/ there over SSH and runs tofu remotely.
+# OpenTofu runs on our runner VM on Proxmox, not on GitHub: CI syncs deploy/ there over SSH and runs tofu remotely.
 
 on:
   pull_request:

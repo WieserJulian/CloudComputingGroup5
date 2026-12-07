@@ -110,11 +110,6 @@ resource "docker_container" "panel" {
     name = docker_network.pterodactyl.id
   }
 
-  host {
-    host = var.node_fqdn
-    ip   = "host-gateway"
-  }
-
   ports {
     internal = 80
     external = var.panel_port
