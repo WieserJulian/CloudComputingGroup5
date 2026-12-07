@@ -1,0 +1,62 @@
+name: tofu
+
+# OpenTofu runs on our Hetzner runner VM, not on GitHub: CI syncs deploy/ there over SSH and runs tofu remotely.
+
+on:
+  pull_request:
+    paths: ["deploy/**", ".github/workflows/tofu.yml"]
+  push:
+    branches: [main]
+    paths: ["deploy/**", ".github/workflows/tofu.yml"]
+  workflow_dispatch:
+
+env:
+  DIR: deploy                                   # dir on the VM, relative to the ssh user's home
+
+jobs:
+  plan:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    concurrency: tofu-vm                        # one shared working dir on the VM -> one run at a time
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - &tailscale                              # VM is only reachable via Tailscale -> runner joins the tailnet
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+      - name: SSH + sync deploy/ to VM
+        run: &sync |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_ed25519
+          printf '%s\n' "${{ secrets.SSH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_ed25519
+          # keep VM-only files: provider cache, local state, secret tfvars
+          rsync -az --delete --exclude .terraform/ --exclude '*.tfstate*' --exclude '*.tfvars' \
+            deploy/ "${{ secrets.DEPLOY_HOST }}:$DIR/"
+      - name: fmt / init / validate / plan
+        run: |
+          ssh "${{ secrets.DEPLOY_HOST }}" "bash -lc 'cd $DIR && tofu fmt -check -recursive && tofu init -input=false && tofu validate && tofu plan -no-color -input=false'" | tee plan.txt
+      - name: Comment plan on PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          { echo '### `tofu plan`'; echo '```'; tail -c 60000 plan.txt; echo '```'; } > comment.md
+          gh pr comment ${{ github.event.pull_request.number }} --body-file comment.md --edit-last --create-if-none
+
+  apply:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: production                     # add "Required reviewers" here = manual approval
+    concurrency: tofu-vm
+    steps:
+      - uses: actions/checkout@v4
+      - *tailscale
+      - name: SSH + sync deploy/ to VM
+        run: *sync
+      - name: apply
+        run: ssh "${{ secrets.DEPLOY_HOST }}" "bash -lc 'cd $DIR && tofu init -input=false && tofu apply -auto-approve -input=false'"
