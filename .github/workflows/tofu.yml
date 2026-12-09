@@ -36,12 +36,14 @@ jobs:
           printf '%s\n' "${{ secrets.SSH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/id_ed25519
           # keep VM-only files: provider cache, local state, secret tfvars
-          rsync -az --delete --exclude .terraform/ --exclude '*.tfstate*' --exclude '*.tfvars' \
+          rsync -az --delete --exclude .terraform/ --exclude .terraform.lock.hcl --exclude '*.tfstate*' --exclude '*.tfvars' \
             deploy/ "${{ secrets.DEPLOY_HOST }}:$DIR/"
       - name: fmt / init / validate / plan
         run: |
+          set -o pipefail                       # else tee hides a failed plan
           ssh "${{ secrets.DEPLOY_HOST }}" "bash -lc 'cd $DIR && tofu fmt -check -recursive && tofu init -input=false && tofu validate && tofu plan -no-color -input=false'" | tee plan.txt
       - name: Comment plan on PR
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

@@ -1,71 +1,6 @@
-resource "proxmox_virtual_environment_vm" "wings" {
-  for_each  = var.nodes
-  name      = each.key
-  node_name = var.proxmox_node
-
-  clone {
-    vm_id = var.template_id
-  }
-
-  cpu {
-    cores = 2
-    type  = "host"
-  }
-
-  memory {
-    dedicated = each.value.memory_mb + 1024 # room for the OS, Docker and Wings
-  }
-
-  disk {
-    datastore_id = var.datastore
-    interface    = "scsi0"
-    size         = ceil(each.value.disk_mb / 1000) + 10 # GB, plus room for the OS and images
-  }
-
-  network_device {
-    bridge = var.bridge
-  }
-
-  initialization {
-    datastore_id = var.datastore
-
-    ip_config {
-      ipv4 {
-        address = each.value.ip
-        gateway = var.gateway
-      }
-    }
-
-    user_account {
-      username = "ubuntu"
-      keys     = [trimspace(file(pathexpand("~/.ssh/id_ed25519.pub")))]
-    }
-  }
-}
-
-resource "terraform_data" "provision" {
-  for_each         = var.nodes
-  triggers_replace = proxmox_virtual_environment_vm.wings[each.key].id
-
-  connection {
-    host        = split("/", each.value.ip)[0]
-    user        = "ubuntu"
-    private_key = file(pathexpand("~/.ssh/id_ed25519"))
-  }
-
-  provisioner "remote-exec" {
-    inline = [
-      "set -e",
-      "cloud-init status --wait || true",
-      "curl -fsSL https://get.docker.com | sudo sh",
-      "sudo usermod -aG docker ubuntu",
-      "curl -fsSL https://tailscale.com/install.sh | sudo sh",
-      "sudo tailscale up --authkey='${var.tailscale_authkey}' --hostname=${each.key}",
-    ]
-  }
-}
-
 locals {
+  fqdn = regex("//([^:/]+)", var.panel_url)[0]
+
   # the password is read inside the container, so it never shows in a log
   sql = <<-EOT
     q() { docker exec database sh -c 'mariadb -N -upterodactyl -p"$MYSQL_PASSWORD" panel -e "$1"' sh "$1"; }
@@ -80,51 +15,48 @@ resource "terraform_data" "location" {
       set -e
       ${local.sql}
       [ "$(q 'SELECT COUNT(*) FROM locations')" != 0 ] ||
-        docker exec panel php artisan p:location:make --no-interaction --short=proxmox --long="Proxmox"
+        docker exec panel php artisan p:location:make --no-interaction --short=local --long="OpenTofu VM"
     EOT
   }
 }
 
+resource "docker_image" "wings" {
+  name         = "ghcr.io/pterodactyl/wings:v1.11.13"
+  keep_locally = true
+}
+
 resource "terraform_data" "node" {
-  for_each         = var.nodes
-  triggers_replace = [each.value, terraform_data.provision[each.key].id]
+  triggers_replace = [var.wings_memory_mb, var.wings_disk_mb, local.fqdn]
   depends_on       = [terraform_data.location]
 
   provisioner "local-exec" {
     environment = {
-      NAME   = each.key
-      MEMORY = each.value.memory_mb
-      DISK   = each.value.disk_mb
+      NAME   = local.fqdn
+      MEMORY = var.wings_memory_mb
+      DISK   = var.wings_disk_mb
+      IMAGE  = docker_image.redis.image_id
     }
     command = <<-EOT
       set -e
       ${local.sql}
       if [ -z "$(q "SELECT id FROM nodes WHERE name='$NAME'")" ]; then
-        docker exec panel php artisan p:node:make --no-interaction --name="$NAME" --description="Wings VM on Proxmox" \
+        docker exec panel php artisan p:node:make --no-interaction --name="$NAME" --description="Wings on the OpenTofu VM" \
           --locationId="$(q 'SELECT MIN(id) FROM locations')" --fqdn="$NAME" --public=1 --scheme=http --proxy=0 \
           --maintenance=0 --maxMemory="$MEMORY" --overallocateMemory=0 --maxDisk="$DISK" --overallocateDisk=0 \
           --uploadSize=100 --daemonListeningPort=8080 --daemonSFTPPort=2022 --daemonBase=/var/lib/pterodactyl/volumes
       fi
       q "UPDATE nodes SET memory=$MEMORY, disk=$DISK WHERE name='$NAME'" # artisan cannot change a node
       CONFIG=$(docker exec panel php artisan p:node:configuration "$(q "SELECT id FROM nodes WHERE name='$NAME'")")
-      printf '%s\n' "$CONFIG" | ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "ubuntu@$NAME" \
-        'sudo mkdir -p /etc/pterodactyl && sudo tee /etc/pterodactyl/config.yml >/dev/null'
+      # write /etc/pterodactyl on the host through a container: needs only the docker group, no sudo
+      printf '%s\n' "$CONFIG" | docker run --rm -i -v /etc/pterodactyl:/etc/pterodactyl --entrypoint sh "$IMAGE" \
+        -c 'cat > /etc/pterodactyl/config.yml'
     EOT
   }
 }
 
-resource "docker_image" "wings" {
-  for_each     = var.nodes
-  provider     = docker.wings[each.key]
-  name         = "ghcr.io/pterodactyl/wings:v1.11.13"
-  keep_locally = true
-}
-
 resource "docker_container" "wings" {
-  for_each   = var.nodes
-  provider   = docker.wings[each.key]
   name       = "wings"
-  image      = docker_image.wings[each.key].image_id
+  image      = docker_image.wings.image_id
   restart    = "unless-stopped"
   tty        = true
   depends_on = [terraform_data.node]
@@ -135,6 +67,15 @@ resource "docker_container" "wings" {
     "WINGS_GID=988",
     "WINGS_USERNAME=pterodactyl",
   ]
+
+  networks_advanced {
+    name = docker_network.pterodactyl.id
+  }
+
+  host {
+    host = local.fqdn
+    ip   = "172.30.0.1"
+  }
 
   ports {
     internal = 8080
