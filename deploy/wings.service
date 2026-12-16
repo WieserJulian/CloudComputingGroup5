@@ -1,0 +1,18 @@
+[Unit]
+Description=Pterodactyl Wings Daemon
+After=docker.service
+Requires=docker.service
+PartOf=docker.service
+StartLimitIntervalSec=180
+StartLimitBurst=30
+
+[Service]
+User=root
+WorkingDirectory=/etc/pterodactyl
+LimitNOFILE=4096
+ExecStart=/usr/local/bin/wings
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

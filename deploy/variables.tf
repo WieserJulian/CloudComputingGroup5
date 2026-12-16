@@ -15,15 +15,3 @@ variable "admin_email" {
   type        = string
   default     = "admin@example.com"
 }
-
-variable "wings_memory_mb" {
-  description = "Memory all game servers on this VM may use in total"
-  type        = number
-  default     = 4096
-}
-
-variable "wings_disk_mb" {
-  description = "Disk all game servers on this VM may use in total"
-  type        = number
-  default     = 20000
-}

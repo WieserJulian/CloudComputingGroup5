@@ -14,7 +14,7 @@ Workflow file: [`.github/workflows/tofu.yml`](../.github/workflows/tofu.yml)
 
 ## Tokens and secrets: the full list
 
-All 5 values live in GitHub. Nothing secret is stored in the repo or on the VM by hand.
+All 4 values live in GitHub. Nothing secret is stored in the repo or on the VM by hand.
 
 ### In GitHub (repository secrets)
 
@@ -23,11 +23,13 @@ All 5 values live in GitHub. Nothing secret is stored in the repo or on the VM b
 | `TS_OAUTH_CLIENT_ID` | Tailscale OAuth client ID                   | Tailscale admin console ([step 2](#2-tailscale-oauth-client)) |
 | `TS_OAUTH_SECRET`    | Tailscale OAuth client secret               | Same place, shown only once               |
 | `SSH_PRIVATE_KEY`    | Private SSH key that CI uses to log in      | You create it ([step 3](#3-ssh-key-for-ci)) |
-| `SSH_KNOWN_HOSTS`    | The VM's host key                           | `ssh-keyscan` ([step 3](#3-ssh-key-for-ci)) |
 | `DEPLOY_HOST`        | `user@tailscale-ip` of the VM, e.g. `root@100.64.0.5` | `tailscale ip -4` on the VM     |
 
-Everything runs as containers on the VM OpenTofu runs on: the Panel, its database, its cache and Wings. There
-are no other VMs. The VM's Tailscale name must be `opentofu` with MagicDNS on, because the browser reaches both
+The VM's SSH host key is not pinned: CI accepts it on connect. That is only safe because Tailscale already authenticates
+the VM, so `DEPLOY_HOST` must be the **Tailscale** address, never a public or LAN one.
+
+Everything runs on the VM OpenTofu runs on: the Panel, its database and its cache as containers, Wings as a systemd
+service (`deploy/wings.sh`, logs: `journalctl -u wings`). There are no other VMs. The VM's Tailscale name must be `opentofu` with MagicDNS on, because the browser reaches both
 the Panel (`http://opentofu`) and Wings (`opentofu:8080`) through it. If the name is different, change `panel_url`
 in `deploy/variables.tf`. Game servers bind their ports (allocations) on this VM too. Add them in the Panel under
 **Nodes -> opentofu -> Allocation**: IP `0.0.0.0`, port e.g. `25565` for Minecraft.
@@ -58,9 +60,16 @@ Check:
 tofu version
 rsync --version
 docker ps          # must work without sudo
+sudo -n true       # must not ask for a password
 ```
 
-Docker is needed because OpenTofu deploys the Panel and Wings containers onto this same VM:
+If the CI user is not root, installing Wings needs passwordless sudo:
+
+```bash
+echo "$USER ALL=(ALL) NOPASSWD:ALL" | sudo tee /etc/sudoers.d/ci
+```
+
+Docker is needed because OpenTofu deploys the Panel containers onto this same VM, and Wings starts game servers with it:
 
 ```hcl
 provider "docker" {
@@ -97,7 +106,6 @@ everywhere, because that is the address CI connects to:
 ssh-keygen -t ed25519 -N "" -C "github-actions" -f ./gh_deploy_key
 ssh-copy-id -i ./gh_deploy_key.pub <user>@<tailscale-ip>
 ssh -i ./gh_deploy_key <user>@<tailscale-ip> 'echo ok'      # must print "ok" without a password
-ssh-keyscan <tailscale-ip> > ./known_hosts
 ```
 
 Windows has no `ssh-copy-id`. Use this instead of the second line (works in cmd and PowerShell):
@@ -118,10 +126,9 @@ gh secret set TS_OAUTH_CLIENT_ID --body "<client-id>"
 gh secret set TS_OAUTH_SECRET    --body "<secret>"
 gh secret set DEPLOY_HOST        --body "<user>@<tailscale-ip>"
 gh secret set SSH_PRIVATE_KEY    < ./gh_deploy_key
-gh secret set SSH_KNOWN_HOSTS    < ./known_hosts
 ```
 
-Then delete the local files: `rm gh_deploy_key gh_deploy_key.pub known_hosts`
+Then delete the local files: `rm gh_deploy_key gh_deploy_key.pub`
 
 ## 5. Manual approval
 

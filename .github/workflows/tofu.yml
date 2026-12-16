@@ -33,7 +33,7 @@ jobs:
         run: &sync |
           mkdir -p ~/.ssh
           printf '%s\n' "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/id_ed25519
-          printf '%s\n' "${{ secrets.SSH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          echo 'StrictHostKeyChecking accept-new' > ~/.ssh/config
           chmod 600 ~/.ssh/id_ed25519
           # keep VM-only files: provider cache, local state, secret tfvars
           rsync -az --delete --exclude .terraform/ --exclude .terraform.lock.hcl --exclude '*.tfstate*' --exclude '*.tfvars' \
