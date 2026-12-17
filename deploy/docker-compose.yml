@@ -1,0 +1,126 @@
+name: pterodactyl
+
+x-panel: &panel
+  image: ghcr.io/pterodactyl/panel:v1.15.3
+  extra_hosts:
+    - "${PANEL_HOST:-opentofu}:172.30.0.1"
+  environment: &panel-env
+    APP_URL: ${PANEL_URL:-http://opentofu}
+    APP_ENV: production
+    APP_ENVIRONMENT_ONLY: "false"
+    APP_TIMEZONE: UTC
+    APP_SERVICE_AUTHOR: ${ADMIN_EMAIL:-admin@example.com}
+    CACHE_DRIVER: redis
+    SESSION_DRIVER: redis
+    QUEUE_DRIVER: redis
+    REDIS_HOST: cache
+    DB_HOST: database
+    DB_PORT: 3306
+    DB_DATABASE: panel
+    DB_USERNAME: pterodactyl
+    DB_PASSWORD: ${DB_PASSWORD:?required}
+
+services:
+  database:
+    image: mariadb:10.11
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: panel
+      MYSQL_USER: pterodactyl
+      MYSQL_PASSWORD: ${DB_PASSWORD:?required}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?required}
+    volumes:
+      - db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+  cache:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  panel:
+    <<: *panel
+    restart: unless-stopped
+    depends_on:
+      database:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+    ports:
+      - "${PANEL_PORT:-80}:80"
+    volumes:
+      - panel-var:/app/var
+      - panel-logs:/app/storage/logs
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost/"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+  bootstrap:
+    <<: *panel
+    depends_on:
+      panel:
+        condition: service_healthy
+    entrypoint: ["/bin/ash", "/bootstrap.sh"]
+    environment:
+      <<: *panel-env
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?required}
+      PANEL_HOST: ${PANEL_HOST:-opentofu}
+      WINGS_MEMORY_MB: ${WINGS_MEMORY_MB:-4096}
+      WINGS_DISK_MB: ${WINGS_DISK_MB:-20000}
+    volumes:
+      - ./bootstrap.sh:/bootstrap.sh:ro
+      - panel-var:/app/var:ro
+      - /etc/pterodactyl:/etc/pterodactyl
+
+  wings:
+    image: ghcr.io/pterodactyl/wings:v1.13.6
+    restart: unless-stopped
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+        restart: true
+    extra_hosts:
+      - "${PANEL_HOST:-opentofu}:172.30.0.1"
+    environment:
+      TZ: UTC
+      # Recreate Wings when the generated remote URL changes.
+      PANEL_URL: ${PANEL_URL:-http://opentofu}
+      WINGS_UID: 988
+      WINGS_GID: 988
+      WINGS_USERNAME: pterodactyl
+    ports:
+      - "8080:8080"
+      - "2022:2022"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/lib/docker/containers:/var/lib/docker/containers
+      - /etc/pterodactyl:/etc/pterodactyl
+      - /var/lib/pterodactyl:/var/lib/pterodactyl
+      - /var/log/pterodactyl:/var/log/pterodactyl
+      - /tmp/pterodactyl:/tmp/pterodactyl
+      - /run/wings:/run/wings
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          gateway: 172.30.0.1
+
+volumes:
+  db:
+    name: pterodactyl-db
+  panel-var:
+    name: pterodactyl-panel-var
+  panel-logs:
+    name: pterodactyl-panel-logs
