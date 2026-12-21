@@ -25,7 +25,7 @@ resource "terraform_data" "bootstrap" {
         -v ${docker_volume.panel_var.name}:/app/var:ro \
         -v "$PWD/bootstrap.sh:/bootstrap.sh:ro" \
         -v /etc/pterodactyl:/etc/pterodactyl \
-        ${join(" ", [for key in keys(local.panel_env) : "-e ${key}"])} \
+        -e ${join(" -e ", keys(local.panel_env))} \
         -e ADMIN_PASSWORD -e PANEL_HOST -e WINGS_MEMORY_MB -e WINGS_DISK_MB \
         --entrypoint /bin/ash ${docker_image.panel.image_id} /bootstrap.sh
     EOT
