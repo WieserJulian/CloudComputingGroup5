@@ -17,8 +17,6 @@ resource "terraform_data" "bootstrap" {
       WINGS_DISK_MB   = tostring(var.wings_disk_mb)
     })
 
-    # Reuse the Panel image and app key. Only the bootstrap job writes the
-    # node configuration, so the web container needs no host directory.
     command = <<-EOT
       docker run --rm --network ${docker_network.pterodactyl.id} \
         --add-host "$PANEL_HOST:172.30.0.1" \
