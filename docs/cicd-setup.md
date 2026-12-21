@@ -56,7 +56,6 @@ Check:
 
 ```bash
 tofu version
-docker compose version  # Compose v2 with service_completed_successfully and depends_on.restart
 rsync --version
 docker ps          # must work without sudo
 ```
@@ -71,21 +70,29 @@ tofu apply
 tofu output -raw admin_password
 ```
 
-OpenTofu passes the generated passwords to Compose in the process environment.
-Compose starts MariaDB and Redis, waits for the Panel, then runs `bootstrap.sh`
-in a one-shot container to create the admin, location and node and write
-`/etc/pterodactyl/config.yml`. Wings starts after bootstrap succeeds. The apply
-checks the Wings API from the Panel container.
+The Docker provider manages the network, volumes, images and four running
+containers individually. OpenTofu waits for MariaDB and Redis to become healthy
+before starting the Panel. Once the Panel passes its HTTP healthcheck, a
+temporary Panel container runs `bootstrap.sh` to create the first admin,
+location and node and write `/etc/pterodactyl/config.yml`. Wings starts after
+bootstrap succeeds. The final check requests the Wings API from the Panel and
+expects HTTP 401 for a request without credentials.
 
-Changes to the deployment settings, Compose file or bootstrap script trigger
-another rollout. Use `tofu apply -replace=terraform_data.deploy` to reconcile
-manually stopped containers. Check `docker compose -p pterodactyl ps -a`
-from outside the deployment directory or `docker logs pterodactyl-bootstrap-1`
-for diagnostics. A successful bootstrap exits with code 0.
+Use `docker ps` and `docker logs panel` or `docker logs wings` for diagnostics.
+Run `tofu plan` to see changes to managed Docker resources, including deleted
+containers. Panel users, nodes and the contents of the host configuration
+are outside the provider's state. To rerun setup and recreate Wings, use
+`tofu apply -replace=terraform_data.bootstrap`.
 
-**Data removal** — `tofu destroy` runs `docker compose down --volumes` and
-removes the database, Panel key, logs and generated passwords. Wings bind
-mounts including game files remain on the host.
+If the VM already runs the Compose version, stop the old stack with
+`DB_PASSWORD=unused DB_ROOT_PASSWORD=unused ADMIN_PASSWORD=unused docker compose down`
+from the old deployment directory
+before switching. Keep the volumes and use the same OpenTofu state for the
+database passwords. Review the plan before applying.
+
+**Data removal** — `tofu destroy` removes managed volumes including the
+database, Panel key and logs. Wings bind mounts including game files remain
+on the host.
 
 ## 2. Tailscale OAuth client
 

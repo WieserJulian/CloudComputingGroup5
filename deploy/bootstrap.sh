@@ -25,13 +25,13 @@ fi
 
 location=$(query "SELECT id FROM locations ORDER BY id LIMIT 1")
 if [ -z "$location" ]; then
-    php artisan p:location:make --no-interaction --short=local --long="Compose VM"
+    php artisan p:location:make --no-interaction --short=local --long="OpenTofu VM"
     location=$(query "SELECT id FROM locations WHERE short='local'")
 fi
 
 node=$(query "SELECT id FROM nodes WHERE fqdn='$PANEL_HOST'")
 if [ -z "$node" ]; then
-    php artisan p:node:make --no-interaction --name="$PANEL_HOST" --description="Wings on the Compose VM" \
+    php artisan p:node:make --no-interaction --name="$PANEL_HOST" --description="Wings on the OpenTofu VM" \
         --locationId="$location" --fqdn="$PANEL_HOST" --public=1 --scheme=http --proxy=0 \
         --maintenance=0 --maxMemory="$WINGS_MEMORY_MB" --overallocateMemory=0 \
         --maxDisk="$WINGS_DISK_MB" --overallocateDisk=0 --uploadSize=100 \
