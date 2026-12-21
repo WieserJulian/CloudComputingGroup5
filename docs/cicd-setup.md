@@ -60,13 +60,39 @@ rsync --version
 docker ps          # must work without sudo
 ```
 
-Docker is needed because OpenTofu deploys the Panel and Wings containers onto this same VM:
+### Deploy on the VM
 
-```hcl
-provider "docker" {
-  host = "unix:///var/run/docker.sock"
-}
+For a fresh VM, run the following in `~/deploy` after syncing the files.
+
+```bash
+tofu init
+tofu apply
+tofu output -raw admin_password
 ```
+
+The Docker provider manages the network, volumes, images and four running
+containers individually. OpenTofu waits for MariaDB and Redis to become healthy
+before starting the Panel. Once the Panel passes its HTTP healthcheck, a
+temporary Panel container runs `bootstrap.sh` to create the first admin,
+location and node and write `/etc/pterodactyl/config.yml`. Wings starts after
+bootstrap succeeds. The final check requests the Wings API from the Panel and
+expects HTTP 401 for a request without credentials.
+
+Use `docker ps` and `docker logs panel` or `docker logs wings` for diagnostics.
+Run `tofu plan` to see changes to managed Docker resources, including deleted
+containers. Panel users, nodes and the contents of the host configuration
+are outside the provider's state. To rerun setup and recreate Wings, use
+`tofu apply -replace=terraform_data.bootstrap`.
+
+If the VM already runs the Compose version, stop the old stack with
+`DB_PASSWORD=unused DB_ROOT_PASSWORD=unused ADMIN_PASSWORD=unused docker compose down`
+from the old deployment directory
+before switching. Keep the volumes and use the same OpenTofu state for the
+database passwords. Review the plan before applying.
+
+**Data removal** — `tofu destroy` removes managed volumes including the
+database, Panel key and logs. Wings bind mounts including game files remain
+on the host.
 
 ## 2. Tailscale OAuth client
 

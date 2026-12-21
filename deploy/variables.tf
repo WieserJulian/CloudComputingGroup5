@@ -1,5 +1,5 @@
 variable "panel_url" {
-  description = "URL the Panel is opened with in the browser (add the port if panel_port is not 80). Its host name is also the Wings node's address, so it must point at this VM (Tailscale name)"
+  description = "URL the Panel is opened with in the browser"
   type        = string
   default     = "http://opentofu"
 }
