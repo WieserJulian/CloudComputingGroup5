@@ -1,0 +1,23 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - "rules/*.yml"
+
+scrape_configs:
+  - job_name: "prometheus"
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  - job_name: "hosts"
+    static_configs:
+      - targets: ["host.docker.internal:9100"]
+        labels:
+          host: "opentofu"
+
+  - job_name: "containers"
+    static_configs:
+      - targets: ["cadvisor:8080"]
+        labels:
+          host: "opentofu"
