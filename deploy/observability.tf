@@ -38,7 +38,7 @@ resource "docker_container" "prometheus" {
   ports {
     internal = 9090
     external = 9090
-    ip       = "127.0.0.1"
+    ip       = "100.84.24.53"
   }
 
   volumes {
@@ -93,7 +93,7 @@ resource "docker_container" "grafana" {
   ports {
     internal = 3000
     external = 3000
-    ip       = "127.0.0.1"
+    ip       = "100.84.24.53"
   }
 
   env = [
