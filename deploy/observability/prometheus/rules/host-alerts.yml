@@ -1,0 +1,65 @@
+groups:
+  - name: host-alerts
+    rules:
+      - alert: HostHighCPU
+        expr: |
+          100 * (1 - avg by (host) (
+            rate(node_cpu_seconds_total{job="hosts", mode="idle"}[1m])
+          )) > 85
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage on {{ $labels.host }}"
+          description: "CPU usage is above 85%."
+
+      - alert: HostHighMemory
+        expr: |
+          100 * (1 -
+            node_memory_MemAvailable_bytes{job="hosts"}
+            /
+            node_memory_MemTotal_bytes{job="hosts"}
+          ) > 90
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage on {{ $labels.host }}"
+          description: "Memory usage is above 90% for at least 1 minutes."
+
+      - alert: HostDiskWarning
+        expr: |
+          100 * (1 -
+            node_filesystem_avail_bytes{job="hosts", mountpoint="/"}
+            /
+            node_filesystem_size_bytes{job="hosts", mountpoint="/"}
+          ) >= 80
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High disk usage on {{ $labels.host }}"
+          description: "Root filesystem usage is at least 80%."
+
+      - alert: HostDiskCritical
+        expr: |
+          100 * (1 -
+            node_filesystem_avail_bytes{job="hosts", mountpoint="/"}
+            /
+            node_filesystem_size_bytes{job="hosts", mountpoint="/"}
+          ) >= 90
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Critical disk usage on {{ $labels.host }}"
+          description: "Root filesystem usage is at least 90%."
+
+      - alert: MonitoringTargetDown
+        expr: up == 0
+        for: 15s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Monitoring target is down"
+          description: "Target {{ $labels.instance }} ({{ $labels.job }}) is unreachable for at least 15 seconds."
