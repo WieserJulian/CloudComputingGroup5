@@ -57,6 +57,15 @@ resource "docker_container" "prometheus" {
     volume_name    = docker_volume.prometheus_data.name
     container_path = "/prometheus"
   }
+
+  labels {
+    label = "observability.config.sha256"
+    value = sha256(jsonencode({
+      for file in fileset("${path.module}/observability/prometheus", "**") :
+      file => filesha256("${path.module}/observability/prometheus/${file}")
+    }))
+  }
+
 }
 
 # GRAFANA 
