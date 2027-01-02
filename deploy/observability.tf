@@ -63,9 +63,8 @@ resource "docker_container" "prometheus" {
     value = sha256(jsonencode({
       for file in fileset("${path.module}/observability/prometheus", "**") :
       file => filesha256("${path.module}/observability/prometheus/${file}")
-  }))
-
-}
+    }))
+  }
 
 }
 
