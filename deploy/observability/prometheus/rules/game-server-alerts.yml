@@ -1,0 +1,57 @@
+groups:
+  - name: game-server-alerts
+    rules:
+      - alert: GameServerHighCPU
+        expr: |
+          100 *
+          sum by (host, name) (
+            rate(container_cpu_usage_seconds_total{
+              job="containers",
+              container_label_ContainerType="server_process"
+            }[1m])
+          )
+          /
+          (
+            max by (host, name) (
+              container_spec_cpu_quota{
+                job="containers",
+                container_label_ContainerType="server_process"
+              } > 0
+            )
+            /
+            max by (host, name) (
+              container_spec_cpu_period{
+                job="containers",
+                container_label_ContainerType="server_process"
+              }
+            )
+          ) > 85
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage on game server {{ $labels.name }}"
+          description: "CPU usage exceeds 85% of the assigned CPU limit."
+
+      - alert: GameServerHighMemory
+        expr: |
+          100 *
+          max by (host, name) (
+            container_memory_working_set_bytes{
+              job="containers",
+              container_label_ContainerType="server_process"
+            }
+          )
+          /
+          max by (host, name) (
+            container_spec_memory_limit_bytes{
+              job="containers",
+              container_label_ContainerType="server_process"
+            } > 0
+          ) > 90
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage on game server {{ $labels.name }}"
+          description: "Memory usage exceeds 90% of the container memory limit."
